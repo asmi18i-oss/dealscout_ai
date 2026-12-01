@@ -15,14 +15,14 @@ import streamlit as st
 from google import genai
 from google.genai import types
 
-st.set_page_config(page_title="DealScout AI Pro", page_icon="⚡", layout="wide", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="DealScout AI | Smart Shopping & 3D Deals", page_icon="🛍️", layout="wide", initial_sidebar_state="collapsed")
 
-DB_PATH = "dealscout_v8.duckdb"
+DB_PATH = "dealscout_v9.duckdb"
 MODELS = ["gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
 FALLBACK_IMG = (
     "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='340'%3E"
     "%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%231e1b4b'/%3E"
-    "%3Cstop offset='100%25' stop-color='%23064e3b'/%3E%3C/linearGradient%3E%3C/defs%3E"
+    "%3Cstop offset='100%25' stop-color='%23065f46'/%3E%3C/linearGradient%3E%3C/defs%3E"
     "%3Crect width='100%25' height='100%25' fill='url(%23g)'/%3E"
     "%3Ctext x='50%25' y='46%25' dominant-baseline='middle' text-anchor='middle' fill='%2334d399' "
     "font-family='sans-serif' font-size='22' font-weight='bold'%3EVERIFIED STORE DEAL%3C/text%3E"
@@ -31,139 +31,263 @@ FALLBACK_IMG = (
 )
 
 
-def get_logo_svg() -> str:
+def get_shopping_brand_logo(brand_name: str) -> str:
+    clean_title = brand_name.replace("AI", "").strip() or "DealScout"
     return (
-        '<svg width="42" height="42" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">'
-        '<defs><linearGradient id="logoGrad" x1="0" y1="0" x2="44" y2="44" gradientUnits="userSpaceOnUse">'
-        '<stop stop-color="#6366F1"/><stop offset="1" stop-color="#10B981"/></linearGradient></defs>'
-        '<rect width="44" height="44" rx="12" fill="url(#logoGrad)"/>'
-        '<path d="M24.5 9L13 24H22L19.5 35L31 20H22L24.5 9Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="1.2" stroke-linejoin="round"/>'
+        '<div style="display:inline-flex;align-items:center;gap:12px;">'
+        '<svg width="48" height="48" viewBox="0 0 52 52" fill="none" xmlns="http://www.w3.org/2000/svg">'
+        '<defs>'
+        '<linearGradient id="bagGrad" x1="4" y1="4" x2="48" y2="48" gradientUnits="userSpaceOnUse">'
+        '<stop offset="0%" stop-color="#4F46E5"/><stop offset="55%" stop-color="#0EA5E9"/><stop offset="100%" stop-color="#10B981"/>'
+        '</linearGradient>'
+        '<linearGradient id="shineGrad" x1="12" y1="10" x2="38" y2="42" gradientUnits="userSpaceOnUse">'
+        '<stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.35"/><stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>'
+        '</linearGradient>'
+        '</defs>'
+        '<rect x="2" y="2" width="48" height="48" rx="14" fill="url(#bagGrad)"/>'
+        '<rect x="2" y="2" width="48" height="48" rx="14" fill="url(#shineGrad)"/>'
+        '<path d="M19 19V16C19 12.134 22.134 9 26 9C29.866 9 33 12.134 33 16V19" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round"/>'
+        '<path d="M13 19H39L37.2 39.5C37.05 41.2 35.6 42.5 33.9 42.5H18.1C16.4 42.5 14.95 41.2 14.8 39.5L13 19Z" fill="#0F172A" fill-opacity="0.28" stroke="#FFFFFF" stroke-width="2.4" stroke-linejoin="round"/>'
+        '<path d="M26 24.5L27.4 28.1L31 29.5L27.4 30.9L26 34.5L24.6 30.9L21 29.5L24.6 28.1L26 24.5Z" fill="#FDE047"/>'
         '</svg>'
+        '<div>'
+        f'<div style="font-family:\'Outfit\',sans-serif;font-size:23px;font-weight:800;letter-spacing:-0.4px;color:#ffffff;line-height:1.1;">'
+        f'{clean_title} <span style="background:linear-gradient(90deg,#38bdf8,#34d399);-webkit-background-clip:text;-webkit-text-fill-color:transparent;">AI</span>'
+        '</div>'
+        '<div style="font-size:12px;font-weight:600;color:#93c5fd;letter-spacing:0.3px;">Smart Shopping & Deal Finder</div>'
+        '</div></div>'
     )
 
 
 def inject_css():
     st.markdown(
         """<style>
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Outfit:wght@600;700;800&display=swap');
+
         html, body, [class*="css"] {
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            font-family: 'DM Sans', sans-serif;
             font-size: 16px;
             color: #f8fafc;
         }
+        h1, h2, h3, h4, .hero-title, .pic-title {
+            font-family: 'Outfit', sans-serif !important;
+        }
         #MainMenu, footer { visibility: hidden; }
 
+        /* Rich Aurora Mesh + Cyber Grid App Background */
+        [data-testid="stAppViewContainer"] {
+            background-color: #060913;
+            background-image:
+                radial-gradient(at 12% 8%, rgba(79, 70, 229, 0.28) 0px, transparent 48%),
+                radial-gradient(at 88% 14%, rgba(14, 165, 233, 0.22) 0px, transparent 45%),
+                radial-gradient(at 50% 92%, rgba(16, 185, 129, 0.20) 0px, transparent 52%),
+                linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+            background-size: 100% 100%, 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+        }
+        [data-testid="stHeader"] {
+            background: transparent !important;
+        }
+
+        /* Crisp Inputs & Buttons */
         .stTextInput input, .stSelectbox div[data-baseweb="select"] {
             font-size: 16px !important;
             color: #f8fafc !important;
+            background-color: rgba(15, 23, 42, 0.85) !important;
+            border-radius: 12px !important;
         }
         .stButton button, .stLinkButton a {
+            font-family: 'Outfit', sans-serif !important;
             font-size: 14.5px !important;
             font-weight: 700 !important;
-            border-radius: 10px !important;
-            padding: 9px 13px !important;
+            border-radius: 11px !important;
+            padding: 9px 14px !important;
+            transition: transform 0.2s ease, box-shadow 0.2s ease !important;
+        }
+        .stButton button:hover, .stLinkButton a:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 18px rgba(14, 165, 233, 0.28);
         }
 
-        /* Enterprise Navbar Header */
-        .pro-header {
-            background: linear-gradient(90deg, rgba(15,23,42,0.96) 0%, rgba(30,27,75,0.95) 55%, rgba(6,78,59,0.92) 100%);
-            border: 1px solid rgba(129,140,248,0.45);
+        /* Professional Segmented Pill Tabs (Center Navigation) */
+        [data-testid="stTabs"] [role="tablist"], .stTabs [data-baseweb="tab-list"] {
+            background: rgba(15, 23, 42, 0.88);
+            border: 1px solid rgba(99, 102, 241, 0.38);
             border-radius: 16px;
+            padding: 6px;
+            gap: 8px;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+            margin-bottom: 14px;
+        }
+        [data-testid="stTabs"] [role="tab"], .stTabs [data-baseweb="tab"] {
+            font-family: 'Outfit', sans-serif !important;
+            font-size: 15px !important;
+            font-weight: 700 !important;
+            color: #cbd5e1 !important;
+            border-radius: 11px !important;
+            padding: 10px 18px !important;
+            border: none !important;
+            background: transparent !important;
+            transition: all 0.25s ease !important;
+        }
+        [data-testid="stTabs"] [role="tab"]:hover, .stTabs [data-baseweb="tab"]:hover {
+            color: #ffffff !important;
+            background: rgba(255, 255, 255, 0.08) !important;
+        }
+        [data-testid="stTabs"] [role="tab"][aria-selected="true"], .stTabs [aria-selected="true"] {
+            background: linear-gradient(135deg, #4f46e5 0%, #0ea5e9 55%, #10b981 100%) !important;
+            color: #ffffff !important;
+            box-shadow: 0 4px 16px rgba(14, 165, 233, 0.42) !important;
+        }
+        [data-testid="stTabs"] [data-baseweb="tab-highlight"] {
+            display: none !important;
+        }
+
+        /* Top Navbar */
+        .pro-header {
+            background: linear-gradient(90deg, rgba(15,23,42,0.92) 0%, rgba(30,27,75,0.90) 55%, rgba(6,78,59,0.88) 100%);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(129,140,248,0.42);
+            border-radius: 18px;
             padding: 14px 20px;
-            margin-bottom: 18px;
+            margin-bottom: 16px;
             display: flex;
             justify-content: space-between;
             align-items: center;
             flex-wrap: wrap;
             gap: 12px;
-            box-shadow: 0 10px 28px rgba(0,0,0,0.3);
+            box-shadow: 0 12px 32px rgba(0,0,0,0.35);
         }
-        .brand-cluster { display: flex; align-items: center; gap: 13px; }
-        .brand-name { color: #ffffff; font-size: 21px; font-weight: 800; letter-spacing: -0.3px; line-height: 1.15; }
-        .brand-tag { color: #a5b4fc; font-size: 12.5px; font-weight: 600; }
         .header-badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
         .h-pill {
             background: rgba(16,185,129,0.18); color: #6ee7b7; border: 1px solid rgba(52,211,153,0.45);
-            padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 700;
+            padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
         }
         .h-user {
-            background: rgba(255,255,255,0.09); color: #f8fafc; border: 1px solid rgba(255,255,255,0.16);
-            padding: 5px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+            background: rgba(255,255,255,0.09); color: #f8fafc; border: 1px solid rgba(255,255,255,0.18);
+            padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 600;
         }
 
         /* Hero Card */
         .hero-card {
-            background: radial-gradient(circle at top right, #312e81 0%, #0f172a 58%, #064e3b 100%);
-            border: 1px solid rgba(129,140,248,0.5); border-radius: 20px;
-            padding: 24px; margin-bottom: 16px; box-shadow: 0 14px 36px rgba(0,0,0,0.32);
+            background: linear-gradient(135deg, rgba(30,27,75,0.88) 0%, rgba(15,23,42,0.94) 55%, rgba(6,78,59,0.85) 100%);
+            border: 1px solid rgba(56,189,248,0.4); border-radius: 20px;
+            padding: 24px; margin-bottom: 16px; box-shadow: 0 14px 36px rgba(0,0,0,0.35);
         }
         .pill-green {
-            display: inline-block; background: rgba(16,185,129,0.22); color: #6ee7b7;
-            border: 1px solid rgba(52,211,153,0.55); padding: 4px 12px; border-radius: 999px;
-            font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 10px;
+            display: inline-block; background: rgba(56,189,248,0.18); color: #7dd3fc;
+            border: 1px solid rgba(56,189,248,0.45); padding: 4px 12px; border-radius: 999px;
+            font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 10px;
         }
-        .hero-title { color: #ffffff; font-size: 28px; font-weight: 800; line-height: 1.25; margin: 0 0 8px 0; }
+        .hero-title { color: #ffffff; font-size: 28px; font-weight: 800; line-height: 1.24; margin: 0 0 8px 0; }
         .hero-sub { color: #e2e8f0; font-size: 15.5px; line-height: 1.55; margin: 0; }
 
-        /* Picture Cards */
-        .pic-card {
-            background: #1e293b; border: 1px solid rgba(148,163,184,0.35);
-            border-radius: 16px; overflow: hidden; margin-bottom: 8px;
-            box-shadow: 0 8px 22px rgba(0,0,0,0.28);
+        /* 3D Rotating Spotlight Ads & Showroom Cards */
+        @keyframes flip3DIn {
+            0% {
+                opacity: 0;
+                transform: perspective(950px) rotateY(26deg) translateY(18px) scale(0.95);
+            }
+            100% {
+                opacity: 1;
+                transform: perspective(950px) rotateY(-2deg) translateY(0px) scale(1);
+            }
         }
-        .pic-box { position: relative; width: 100%; height: 160px; background: #0f172a; overflow: hidden; }
-        .pic-box img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        @keyframes shimmerBar {
+            0% { background-position: 0% 50%; }
+            100% { background-position: 200% 50%; }
+        }
+
+        .ads-3d-header {
+            background: linear-gradient(135deg, rgba(30,27,75,0.92), rgba(15,23,42,0.95));
+            border: 1px solid rgba(56,189,248,0.45);
+            border-radius: 16px;
+            padding: 13px 15px;
+            margin-bottom: 14px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+        }
+        .pulse-line {
+            height: 3px;
+            width: 100%;
+            margin-top: 8px;
+            border-radius: 999px;
+            background: linear-gradient(90deg, #4f46e5, #38bdf8, #10b981, #4f46e5);
+            background-size: 200% 100%;
+            animation: shimmerBar 3s linear infinite;
+        }
+
+        .card-3d-stage {
+            perspective: 1000px;
+            margin-bottom: 8px;
+        }
+        .pic-card-3d {
+            background: linear-gradient(165deg, rgba(30,41,59,0.94) 0%, rgba(15,23,42,0.98) 100%);
+            border: 1px solid rgba(99,102,241,0.38);
+            border-top: 1px solid rgba(255,255,255,0.22);
+            border-radius: 18px;
+            overflow: hidden;
+            transform-style: preserve-3d;
+            transform: perspective(950px) rotateY(-2deg);
+            box-shadow: 8px 14px 28px rgba(0,0,0,0.42), 0 0 18px rgba(79,70,229,0.16);
+            transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease, border-color 0.35s ease;
+            animation: flip3DIn 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .pic-card-3d:hover {
+            transform: perspective(950px) rotateY(0deg) translateY(-6px) scale(1.018);
+            border-color: rgba(52,211,153,0.75);
+            box-shadow: 0 20px 38px rgba(0,0,0,0.5), 0 0 26px rgba(16,185,129,0.28);
+        }
+        .pic-box { position: relative; width: 100%; height: 162px; background: #0f172a; overflow: hidden; }
+        .pic-box img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.4s ease; }
+        .pic-card-3d:hover .pic-box img { transform: scale(1.06); }
         .tag-tl {
             position: absolute; top: 10px; left: 10px; background: rgba(15,23,42,0.92);
             color: #fde047; border: 1px solid rgba(250,204,21,0.55);
-            font-size: 11px; font-weight: 800; padding: 4px 9px; border-radius: 6px;
+            font-size: 11px; font-weight: 800; padding: 4px 9px; border-radius: 7px;
         }
         .tag-tr {
-            position: absolute; top: 10px; right: 10px; background: #10b981;
-            color: #022c22; font-size: 11px; font-weight: 800; padding: 4px 9px; border-radius: 6px;
+            position: absolute; top: 10px; right: 10px; background: linear-gradient(90deg, #10b981, #059669);
+            color: #ffffff; font-size: 11px; font-weight: 800; padding: 4px 9px; border-radius: 7px;
         }
-        .pic-body { padding: 14px; }
-        .pic-title { color: #ffffff; font-size: 16.5px; font-weight: 700; line-height: 1.38; margin-bottom: 5px; }
-        .pic-desc { color: #e2e8f0; font-size: 13.5px; line-height: 1.45; }
+        .pic-body { padding: 14px 15px; }
+        .pic-title { color: #ffffff; font-size: 16.5px; font-weight: 700; line-height: 1.36; margin-bottom: 5px; }
+        .pic-desc { color: #cbd5e1; font-size: 13.5px; line-height: 1.45; }
 
-        /* AI Result Cards */
+        /* AI Comparison Cards */
         .verdict-panel {
             background: rgba(79,70,229,0.2); border: 1px solid rgba(129,140,248,0.45);
-            border-left: 5px solid #6366f1; border-radius: 14px; padding: 15px 18px;
+            border-left: 5px solid #38bdf8; border-radius: 14px; padding: 15px 18px;
             margin: 14px 0 16px 0; font-size: 15.5px; line-height: 1.55; color: #f8fafc;
         }
         .ai-card {
-            background: #1e293b; border: 1px solid rgba(148,163,184,0.35);
+            background: rgba(30,41,59,0.92); border: 1px solid rgba(148,163,184,0.35);
             border-radius: 16px; padding: 16px; margin-bottom: 12px;
+            box-shadow: 0 10px 24px rgba(0,0,0,0.28);
         }
-        .badge-v { background: #4f46e5; color: #ffffff; font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 6px; }
+        .badge-v { background: linear-gradient(90deg, #4f46e5, #0ea5e9); color: #ffffff; font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 6px; }
         .badge-m { background: rgba(16,185,129,0.22); color: #6ee7b7; font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 6px; float: right; }
         .bar-bg { background: #0f172a; border-radius: 999px; height: 7px; width: 100%; margin: 8px 0 11px 0; overflow: hidden; }
-        .bar-fill { background: linear-gradient(90deg, #6366f1, #10b981); height: 100%; border-radius: 999px; }
+        .bar-fill { background: linear-gradient(90deg, #4f46e5, #38bdf8, #10b981); height: 100%; border-radius: 999px; }
         .box-pro { background: rgba(16,185,129,0.16); border-left: 4px solid #10b981; padding: 9px 11px; border-radius: 8px; font-size: 14px; color: #f8fafc; margin-bottom: 8px; }
         .box-con { background: rgba(245,158,11,0.16); border-left: 4px solid #f59e0b; padding: 9px 11px; border-radius: 8px; font-size: 14px; color: #f8fafc; }
 
-        .ads-head {
-            background: linear-gradient(135deg, rgba(245,158,11,0.22), rgba(239,68,68,0.16));
-            border: 1px solid rgba(251,191,36,0.5); border-radius: 14px; padding: 12px 14px; margin-bottom: 12px;
-        }
         .gate-box {
             background: linear-gradient(135deg, rgba(16,185,129,0.2), rgba(79,70,229,0.22));
             border: 1px solid rgba(52,211,153,0.55); border-radius: 15px; padding: 16px; margin-bottom: 12px;
         }
         .legal-box {
-            background: #1e293b; border: 1px solid rgba(148,163,184,0.3);
+            background: rgba(30,41,59,0.9); border: 1px solid rgba(148,163,184,0.3);
             border-radius: 16px; padding: 20px; line-height: 1.65; font-size: 15px; color: #e2e8f0;
         }
         .kpi-tile {
-            background: #1e293b; border: 1px solid rgba(148,163,184,0.3);
+            background: rgba(30,41,59,0.9); border: 1px solid rgba(148,163,184,0.3);
             border-radius: 14px; padding: 15px; text-align: center; margin-bottom: 12px;
         }
 
-        /* Enterprise 3-Column Footer */
+        /* Footer */
         .pro-footer {
-            background: linear-gradient(180deg, #0f172a 0%, #090d16 100%);
-            border: 1px solid rgba(148,163,184,0.25);
+            background: linear-gradient(180deg, rgba(15,23,42,0.95) 0%, rgba(6,9,19,0.98) 100%);
+            border: 1px solid rgba(99,102,241,0.32);
             border-radius: 18px;
             padding: 24px 22px 16px 22px;
             margin-top: 28px;
@@ -176,7 +300,7 @@ def inject_css():
             gap: 20px;
             margin-bottom: 16px;
         }
-        .footer-h { color: #ffffff; font-size: 15px; font-weight: 700; margin-bottom: 8px; }
+        .footer-h { color: #ffffff; font-family: 'Outfit', sans-serif; font-size: 15.5px; font-weight: 700; margin-bottom: 8px; }
         .footer-bottom {
             border-top: 1px solid rgba(148,163,184,0.2);
             padding-top: 12px;
@@ -192,19 +316,13 @@ def inject_css():
     )
 
 
-def render_pro_header(brand_name: str, tagline: str, user_badge: str):
+def render_pro_header(brand_name: str, user_badge: str):
     st.markdown(
         f"""
         <div class="pro-header">
-            <div class="brand-cluster">
-                {get_logo_svg()}
-                <div>
-                    <div class="brand-name">{brand_name}</div>
-                    <div class="brand-tag">{tagline}</div>
-                </div>
-            </div>
+            {get_shopping_brand_logo(brand_name)}
             <div class="header-badges">
-                <span class="h-pill">● Verified AI Deals</span>
+                <span class="h-pill">🛍️ Verified AI Deals</span>
                 <span class="h-user">{user_badge}</span>
             </div>
         </div>
@@ -219,10 +337,7 @@ def render_pro_footer(brand_name: str):
         <div class="pro-footer">
             <div class="footer-grid">
                 <div>
-                    <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
-                        {get_logo_svg()}
-                        <span style="color:#ffffff;font-size:18px;font-weight:800;">{brand_name}</span>
-                    </div>
+                    <div style="margin-bottom:10px;">{get_shopping_brand_logo(brand_name)}</div>
                     <p style="margin:0;line-height:1.55;">
                         AI-powered shopping advisor & deal intelligence platform helping shoppers compare products, verify links, and unlock verified store offers.
                     </p>
@@ -310,7 +425,6 @@ def init_db():
 
         cfg_pairs = [
             ("BRAND_NAME", "brand_name", "DealScout AI"),
-            ("BRAND_TAGLINE", "brand_tagline", "Smart Shopping & Verified Deal Intelligence"),
             ("AMAZON_TAG", "amazon_tag", "yourtag-21"),
             ("CUELINKS_ID", "cuelinks_id", "123456"),
             ("ADMIN_PASSWORD", "admin_password", "admin123"),
@@ -467,19 +581,21 @@ def analyze_query(query: str, mode: str, api_key: str) -> dict:
     return data
 
 
-def render_pic_card(badge: str, store: str, title: str, desc: str, img_url: str, aff_url: str, btn_key: str, allow_save: bool = False):
+def render_3d_pic_card(badge: str, store: str, title: str, desc: str, img_url: str, aff_url: str, btn_key: str, delay_sec: float = 0.0, allow_save: bool = False):
     final_img = img_url.strip() if img_url and img_url.strip() else FALLBACK_IMG
     st.markdown(
         f"""
-        <div class="pic-card">
-            <div class="pic-box">
-                <img src="{final_img}" alt="{title}" onerror="this.onerror=null;this.src='{FALLBACK_IMG}';"/>
-                <span class="tag-tl">{badge}</span>
-                <span class="tag-tr">🏪 {store}</span>
-            </div>
-            <div class="pic-body">
-                <div class="pic-title">{title}</div>
-                <div class="pic-desc">{desc}</div>
+        <div class="card-3d-stage">
+            <div class="pic-card-3d" style="animation-delay:{delay_sec}s;">
+                <div class="pic-box">
+                    <img src="{final_img}" alt="{title}" onerror="this.onerror=null;this.src='{FALLBACK_IMG}';"/>
+                    <span class="tag-tl">{badge}</span>
+                    <span class="tag-tr">🛍️ {store}</span>
+                </div>
+                <div class="pic-body">
+                    <div class="pic-title">{title}</div>
+                    <div class="pic-desc">{desc}</div>
+                </div>
             </div>
         </div>
         """,
@@ -500,8 +616,9 @@ def draw_side_ads(profile: dict, prefix: str = "side"):
         ads = con.execute("SELECT id, badge, title, highlight, store, image_url, product_or_url FROM sidebar_ads ORDER BY id ASC").fetchall()
 
     st.markdown(
-        '<div class="ads-head"><b style="color:#fde047;font-size:15px;">🟢 LIVE SPOTLIGHT DEALS</b><br>'
-        '<span style="font-size:13px;color:#f8fafc;">Auto-rotates every 20 seconds</span></div>',
+        '<div class="ads-3d-header"><b style="color:#38bdf8;font-size:15px;">✨ 3D SPOTLIGHT DEALS</b><br>'
+        '<span style="font-size:12.5px;color:#e2e8f0;">Auto-flips every 20 seconds</span>'
+        '<div class="pulse-line"></div></div>',
         unsafe_allow_html=True,
     )
     if not ads:
@@ -511,9 +628,9 @@ def draw_side_ads(profile: dict, prefix: str = "side"):
     for idx, ad in enumerate(picks):
         aid, badge, title, desc, store, img_url, link_or_q = ad
         url = make_aff_link(link_or_q, store, profile, 0)
-        render_pic_card(badge, store, title, desc, img_url, url, f"{prefix}_{aid}_{idx}_{slot}", allow_save=False)
+        render_3d_pic_card(badge, store, title, desc, img_url, url, f"{prefix}_{aid}_{idx}_{slot}", delay_sec=idx * 0.14, allow_save=False)
 
-    if st.button("🔄 Next Spotlight Deals", key=f"nxt_{prefix}_{slot}", use_container_width=True):
+    if st.button("🔄 Flip Next 3D Deals", key=f"nxt_{prefix}_{slot}", use_container_width=True):
         st.session_state.ad_shift = st.session_state.get("ad_shift", 0) + 1
 
 
@@ -577,20 +694,19 @@ for k, v in [
 
 profile = get_active_profile(settings)
 brand_title = settings.get("brand_name", "DealScout AI")
-brand_tag = settings.get("brand_tagline", "Smart Shopping & Verified Deal Intelligence")
 
 # ==========================================
 # FRONT GATE SCREEN (WHEN NOT LOGGED IN & NOT GUEST)
 # ==========================================
 if not st.session_state.logged_user and not st.session_state.guest_mode:
-    render_pro_header(brand_title, brand_tag, "🔒 Member & Guest Portal")
+    render_pro_header(brand_title, "🔒 Member & Guest Portal")
 
     gate_left, gate_right = st.columns([1.85, 1.15], gap="large")
     with gate_left:
         st.markdown(
             """
             <div class="hero-card">
-                <span class="pill-green">✨ Welcome to DealScout AI Pro</span>
+                <span class="pill-green">🛍️ Welcome to DealScout AI</span>
                 <div class="hero-title">Kharidne Se Pehle AI Se Asli Sach Jaanein</div>
                 <p class="hero-sub">
                     Apni Login ID se sign in karein aur paayein instant AI product comparison,
@@ -674,7 +790,7 @@ user_label = (
     if st.session_state.logged_user
     else "👤 Guest Mode"
 )
-render_pro_header(brand_title, brand_tag, user_label)
+render_pro_header(brand_title, user_label)
 
 if st.button("🚪 Exit / Switch Login ID"):
     st.session_state.logged_user = None
@@ -683,7 +799,7 @@ if st.button("🚪 Exit / Switch Login ID"):
     st.rerun()
 
 tab_home, tab_account, tab_privacy, tab_admin = st.tabs(
-    ["⚡ AI Deal Finder & Showroom", "❤️ My Account & Wishlist", "🛡️ Privacy & Data", "🔐 Admin Panel"]
+    ["🛍️ AI Deal Finder", "❤️ Wishlist & Account", "🛡️ Privacy & Data", "🔐 Admin Panel"]
 )
 
 with tab_home:
@@ -692,7 +808,7 @@ with tab_home:
         st.markdown(
             """
             <div class="hero-card">
-                <span class="pill-green">✨ AI Shopping & Gift Intelligence</span>
+                <span class="pill-green">🛍️ AI Shopping & Gift Intelligence</span>
                 <div class="hero-title">Kharidne Se Pehle AI Se Asli Sach Jaanein</div>
                 <p class="hero-sub">Apna budget aur zaroorat likhein, ya kisi bhi Amazon/Flipkart product ka link paste karke 5 second mein unbiased pros, cons aur best deals paayein.</p>
             </div>
@@ -800,7 +916,7 @@ with tab_home:
                         st.link_button(f"🚀 {title} ({plat})", f"{url}{sep}sub1={profile['slug']}_lead_{st.session_state.lead_id}", use_container_width=True)
 
         st.divider()
-        st.subheader("🔥 Today's AI-Curated Deals Showroom")
+        st.subheader("🔥 Today's 3D Deals Showroom")
         cat_choice = st.radio("Category", ["All", "Gadgets", "Fashion", "Home"], horizontal=True, label_visibility="collapsed")
         with duckdb.connect(DB_PATH) as con:
             if cat_choice == "All":
@@ -818,7 +934,7 @@ with tab_home:
                     if row_start + col_i < len(show_items):
                         sid, sbadge, stitle, sdesc, sstore, simg, slink = show_items[row_start + col_i]
                         with grid_cols[col_i]:
-                            render_pic_card(sbadge, sstore, stitle, sdesc, simg, make_aff_link(slink, sstore, profile, 0), f"show_{sid}_{cat_choice}", allow_save=True)
+                            render_3d_pic_card(sbadge, sstore, stitle, sdesc, simg, make_aff_link(slink, sstore, profile, 0), f"show_{sid}_{cat_choice}", delay_sec=col_i * 0.12, allow_save=True)
 
     with col_right:
         rotating_ads_box(profile, prefix="main")
@@ -892,7 +1008,7 @@ with tab_admin:
         k2.markdown(f'<div class="kpi-tile"><b style="font-size:24px;color:#60a5fa;">{len(users_df)}</b><br><span style="font-size:12px;color:#e2e8f0;">REGISTERED USERS</span></div>', unsafe_allow_html=True)
         k3.markdown(f'<div class="kpi-tile"><b style="font-size:16px;color:#a5b4fc;">{st.session_state.active_model}</b><br><span style="font-size:12px;color:#e2e8f0;">ACTIVE AI MODEL</span></div>', unsafe_allow_html=True)
 
-        t_crm, t_usr, t_ads, t_off, t_cfg, t_tg = st.tabs(["👥 Leads", "🧑‍💻 Users", "📢 Picture Ads", "💎 Offers", "⚙️ Settings", "🎬 Promo & Telegram"])
+        t_crm, t_usr, t_ads, t_off, t_cfg, t_tg = st.tabs(["👥 Leads", "🧑‍💻 Users", "📢 3D Picture Ads", "💎 Offers", "⚙️ Settings", "🎬 Promo & Telegram"])
 
         with t_crm:
             st.dataframe(leads_df, use_container_width=True)
@@ -912,7 +1028,7 @@ with tab_admin:
                 a_img_url = st.text_input("Product Image URL (Optional)")
                 a_img_file = st.file_uploader("OR Upload Product Photo", type=["jpg", "jpeg", "png", "webp"])
                 au = st.text_input("Product Keyword OR Direct URL")
-                if st.form_submit_button("➕ Add Picture Product", type="primary", use_container_width=True):
+                if st.form_submit_button("➕ Add 3D Picture Product", type="primary", use_container_width=True):
                     if at.strip() and au.strip():
                         final_pic = a_img_url.strip()
                         if a_img_file is not None:
@@ -950,7 +1066,6 @@ with tab_admin:
         with t_cfg:
             with st.form("cfg_form"):
                 sb = st.text_input("Brand Name", value=settings.get("brand_name", "DealScout AI"))
-                stag = st.text_input("Brand Tagline", value=settings.get("brand_tagline", "Smart Shopping & Verified Deal Intelligence"))
                 sa = st.text_input("Default Amazon Associate Tag", value=settings.get("amazon_tag", ""))
                 sc = st.text_input("Default Cuelinks / EarnKaro ID", value=settings.get("cuelinks_id", ""))
                 st_tok = st.text_input("Telegram Bot Token", value=settings.get("telegram_bot_token", ""), type="password")
@@ -958,7 +1073,7 @@ with tab_admin:
                 sp = st.text_input("Admin Password", value=settings.get("admin_password", ""), type="password")
                 sg = st.text_input("Gemini API Key (Optional if in Secrets)", value=st.session_state.get("temp_api_key", ""), type="password")
                 if st.form_submit_button("💾 Save Settings", type="primary", use_container_width=True):
-                    for k_n, v_n in [("brand_name", sb), ("brand_tagline", stag), ("amazon_tag", sa), ("cuelinks_id", sc), ("telegram_bot_token", st_tok), ("telegram_chat_id", st_cid), ("admin_password", sp)]:
+                    for k_n, v_n in [("brand_name", sb), ("amazon_tag", sa), ("cuelinks_id", sc), ("telegram_bot_token", st_tok), ("telegram_chat_id", st_cid), ("admin_password", sp)]:
                         update_setting(k_n, v_n)
                     if sg.strip():
                         st.session_state.temp_api_key = sg.strip()
