@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import json
 import os
 import re
@@ -16,7 +17,7 @@ from google.genai import types
 
 st.set_page_config(page_title="DealScout AI Pro", page_icon="⚡", layout="wide", initial_sidebar_state="collapsed")
 
-DB_PATH = "dealscout_v6.duckdb"
+DB_PATH = "dealscout_v7.duckdb"
 MODELS = ["gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
 FALLBACK_IMG = (
     "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='340'%3E"
@@ -25,93 +26,118 @@ FALLBACK_IMG = (
     "%3Crect width='100%25' height='100%25' fill='url(%23g)'/%3E"
     "%3Ctext x='50%25' y='46%25' dominant-baseline='middle' text-anchor='middle' fill='%2334d399' "
     "font-family='sans-serif' font-size='22' font-weight='bold'%3EVERIFIED STORE DEAL%3C/text%3E"
-    "%3Ctext x='50%25' y='60%25' dominant-baseline='middle' text-anchor='middle' fill='%23cbd5e1' "
-    "font-family='sans-serif' font-size='14'%3EClick Below to Check Latest Price%3C/text%3E%3C/svg%3E"
+    "%3Ctext x='50%25' y='60%25' dominant-baseline='middle' text-anchor='middle' fill='%23f8fafc' "
+    "font-family='sans-serif' font-size='15'%3EClick Below to Check Latest Price%3C/text%3E%3C/svg%3E"
 )
 
 
 def inject_css():
     st.markdown(
         """<style>
-        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
-        html, body, [class*="css"] { font-family: 'Plus Jakarta Sans', sans-serif; }
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+        html, body, [class*="css"] {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            font-size: 16px;
+            color: #f8fafc;
+        }
         #MainMenu, footer { visibility: hidden; }
 
-        /* Top Ticker */
-        .top-ticker {
-            background: linear-gradient(90deg, rgba(79,70,229,0.22), rgba(16,185,129,0.22));
-            border: 1px solid rgba(99,102,241,0.35); border-radius: 10px;
-            padding: 8px 14px; font-size: 12.5px; color: #e2e8f0; margin-bottom: 14px;
-            display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;
+        /* Clean High-Contrast Inputs & Buttons */
+        .stTextInput input, .stSelectbox div[data-baseweb="select"] {
+            font-size: 16px !important;
+            color: #f8fafc !important;
+        }
+        .stButton button, .stLinkButton a {
+            font-size: 15px !important;
+            font-weight: 700 !important;
+            border-radius: 10px !important;
+            padding: 10px 14px !important;
         }
 
-        /* Hero Banner */
-        .hero-wrap {
-            background: radial-gradient(circle at top right, #312e81 0%, #0f172a 55%, #064e3b 100%);
-            border: 1px solid rgba(129,140,248,0.45); border-radius: 20px;
-            padding: 24px; margin-bottom: 16px; box-shadow: 0 14px 36px rgba(0,0,0,0.32);
+        /* Top Status Bar */
+        .top-bar {
+            background: linear-gradient(90deg, #1e1b4b, #0f172a);
+            border: 1px solid rgba(129,140,248,0.45);
+            border-radius: 12px; padding: 11px 16px; margin-bottom: 16px;
+            display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+            font-size: 14px; font-weight: 600; color: #f8fafc;
         }
-        .hero-pill {
-            display: inline-block; background: rgba(16,185,129,0.2); color: #34d399;
-            border: 1px solid rgba(52,211,153,0.5); padding: 4px 12px; border-radius: 999px;
-            font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 10px;
-        }
-        .hero-h1 { color: #ffffff; font-size: 28px; font-weight: 800; line-height: 1.22; margin: 0 0 8px 0; }
-        .hero-p { color: #cbd5e1; font-size: 14.5px; line-height: 1.5; margin: 0; }
 
-        /* Showroom & Ad Picture Cards */
+        /* Hero & Gate Cards */
+        .hero-card {
+            background: radial-gradient(circle at top right, #312e81 0%, #0f172a 58%, #064e3b 100%);
+            border: 1px solid rgba(129,140,248,0.5); border-radius: 20px;
+            padding: 26px 24px; margin-bottom: 18px; box-shadow: 0 14px 36px rgba(0,0,0,0.35);
+        }
+        .pill-green {
+            display: inline-block; background: rgba(16,185,129,0.22); color: #6ee7b7;
+            border: 1px solid rgba(52,211,153,0.55); padding: 5px 13px; border-radius: 999px;
+            font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 12px;
+        }
+        .hero-title { color: #ffffff; font-size: 30px; font-weight: 800; line-height: 1.25; margin: 0 0 10px 0; }
+        .hero-sub { color: #e2e8f0; font-size: 16px; line-height: 1.55; margin: 0; }
+
+        /* Showroom & Rotating Photo Ad Cards */
         .pic-card {
-            background: linear-gradient(180deg, rgba(30,41,59,0.88) 0%, rgba(15,23,42,0.96) 100%);
-            border: 1px solid rgba(148,163,184,0.25); border-radius: 16px; overflow: hidden;
-            margin-bottom: 8px; box-shadow: 0 8px 22px rgba(0,0,0,0.24);
+            background: #1e293b; border: 1px solid rgba(148,163,184,0.35);
+            border-radius: 16px; overflow: hidden; margin-bottom: 10px;
+            box-shadow: 0 8px 22px rgba(0,0,0,0.28);
         }
-        .pic-box { position: relative; width: 100%; height: 155px; background: #0f172a; overflow: hidden; }
+        .pic-box { position: relative; width: 100%; height: 165px; background: #0f172a; overflow: hidden; }
         .pic-box img { width: 100%; height: 100%; object-fit: cover; display: block; }
         .tag-tl {
-            position: absolute; top: 9px; left: 9px; background: rgba(15,23,42,0.9);
-            color: #fbbf24; border: 1px solid rgba(251,191,36,0.45);
-            font-size: 10.5px; font-weight: 800; padding: 3px 8px; border-radius: 6px;
+            position: absolute; top: 10px; left: 10px; background: rgba(15,23,42,0.92);
+            color: #fde047; border: 1px solid rgba(250,204,21,0.55);
+            font-size: 11.5px; font-weight: 800; padding: 4px 9px; border-radius: 6px;
         }
         .tag-tr {
-            position: absolute; top: 9px; right: 9px; background: rgba(16,185,129,0.92);
-            color: #022c22; font-size: 10.5px; font-weight: 800; padding: 3px 8px; border-radius: 6px;
+            position: absolute; top: 10px; right: 10px; background: #10b981;
+            color: #022c22; font-size: 11.5px; font-weight: 800; padding: 4px 9px; border-radius: 6px;
         }
-        .pic-body { padding: 13px 14px; }
-        .pic-title { color: #f8fafc; font-size: 15px; font-weight: 700; line-height: 1.35; margin-bottom: 5px; }
-        .pic-desc { color: #cbd5e1; font-size: 12.5px; line-height: 1.42; }
+        .pic-body { padding: 15px; }
+        .pic-title { color: #ffffff; font-size: 17px; font-weight: 700; line-height: 1.38; margin-bottom: 6px; }
+        .pic-desc { color: #e2e8f0; font-size: 14px; line-height: 1.48; }
 
-        /* AI Result Cards */
+        /* AI Comparison Cards */
         .verdict-panel {
-            background: linear-gradient(90deg, rgba(79,70,229,0.18), rgba(16,185,129,0.14));
-            border: 1px solid rgba(99,102,241,0.4); border-left: 5px solid #6366f1;
-            border-radius: 14px; padding: 15px 18px; margin: 14px 0 18px 0; font-size: 14.5px;
+            background: rgba(79,70,229,0.2); border: 1px solid rgba(129,140,248,0.45);
+            border-left: 5px solid #6366f1; border-radius: 14px; padding: 16px 18px;
+            margin: 16px 0 18px 0; font-size: 16px; line-height: 1.55; color: #f8fafc;
         }
         .ai-card {
-            background: rgba(30,41,59,0.88); border: 1px solid rgba(148,163,184,0.28);
-            border-radius: 16px; padding: 16px; margin-bottom: 12px;
+            background: #1e293b; border: 1px solid rgba(148,163,184,0.35);
+            border-radius: 16px; padding: 18px; margin-bottom: 14px;
         }
-        .badge-v { background: linear-gradient(90deg, #4f46e5, #7c3aed); color: #fff; font-size: 10.5px; font-weight: 700; padding: 3px 9px; border-radius: 6px; }
-        .badge-m { background: rgba(16,185,129,0.2); color: #34d399; font-size: 10.5px; font-weight: 700; padding: 3px 9px; border-radius: 6px; float: right; }
-        .bar-bg { background: rgba(15,23,42,0.9); border-radius: 999px; height: 6px; width: 100%; margin: 7px 0 10px 0; overflow: hidden; }
+        .badge-v { background: #4f46e5; color: #ffffff; font-size: 11.5px; font-weight: 700; padding: 4px 10px; border-radius: 6px; }
+        .badge-m { background: rgba(16,185,129,0.22); color: #6ee7b7; font-size: 11.5px; font-weight: 700; padding: 4px 10px; border-radius: 6px; float: right; }
+        .bar-bg { background: #0f172a; border-radius: 999px; height: 7px; width: 100%; margin: 8px 0 12px 0; overflow: hidden; }
         .bar-fill { background: linear-gradient(90deg, #6366f1, #10b981); height: 100%; border-radius: 999px; }
-        .box-pro { background: rgba(16,185,129,0.13); border-left: 3px solid #10b981; padding: 8px 10px; border-radius: 7px; font-size: 13px; margin-bottom: 7px; }
-        .box-con { background: rgba(245,158,11,0.13); border-left: 3px solid #f59e0b; padding: 8px 10px; border-radius: 7px; font-size: 13px; }
+        .box-pro { background: rgba(16,185,129,0.16); border-left: 4px solid #10b981; padding: 10px 12px; border-radius: 8px; font-size: 14.5px; color: #f8fafc; margin-bottom: 8px; }
+        .box-con { background: rgba(245,158,11,0.16); border-left: 4px solid #f59e0b; padding: 10px 12px; border-radius: 8px; font-size: 14.5px; color: #f8fafc; }
 
         .ads-head {
-            background: linear-gradient(135deg, rgba(245,158,11,0.2), rgba(239,68,68,0.14));
-            border: 1px solid rgba(245,158,11,0.45); border-radius: 14px; padding: 12px 14px; margin-bottom: 12px;
+            background: linear-gradient(135deg, rgba(245,158,11,0.22), rgba(239,68,68,0.16));
+            border: 1px solid rgba(251,191,36,0.5); border-radius: 14px; padding: 13px 15px; margin-bottom: 14px;
         }
         .gate-box {
-            background: linear-gradient(135deg, rgba(16,185,129,0.18), rgba(79,70,229,0.2));
-            border: 1px solid rgba(52,211,153,0.48); border-radius: 15px; padding: 16px; margin-bottom: 12px;
+            background: linear-gradient(135deg, rgba(16,185,129,0.2), rgba(79,70,229,0.22));
+            border: 1px solid rgba(52,211,153,0.55); border-radius: 15px; padding: 18px; margin-bottom: 14px;
+        }
+        .legal-box {
+            background: #1e293b; border: 1px solid rgba(148,163,184,0.3);
+            border-radius: 16px; padding: 20px; line-height: 1.65; font-size: 15px; color: #e2e8f0;
         }
         .kpi-tile {
-            background: rgba(30,41,59,0.8); border: 1px solid rgba(148,163,184,0.25);
-            border-radius: 14px; padding: 14px; text-align: center; margin-bottom: 10px;
+            background: #1e293b; border: 1px solid rgba(148,163,184,0.3);
+            border-radius: 14px; padding: 16px; text-align: center; margin-bottom: 12px;
         }
         </style>""",
         unsafe_allow_html=True,
     )
+
+
+def hash_pwd(raw_pwd: str) -> str:
+    return hashlib.sha256(raw_pwd.strip().encode("utf-8")).hexdigest()
 
 
 def get_secret(key: str, default: str = "") -> str:
@@ -129,6 +155,12 @@ def init_db():
         con.execute("CREATE SEQUENCE IF NOT EXISTS seq_offers START 1;")
         con.execute("CREATE SEQUENCE IF NOT EXISTS seq_ads START 1;")
         con.execute("CREATE TABLE IF NOT EXISTS settings (key VARCHAR PRIMARY KEY, value VARCHAR);")
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                email VARCHAR PRIMARY KEY, full_name VARCHAR, pwd_hash VARCHAR,
+                amazon_tag VARCHAR, cuelinks_id VARCHAR, created_at TIMESTAMP
+            );
+        """)
         con.execute("""
             CREATE TABLE IF NOT EXISTS leads (
                 id INTEGER PRIMARY KEY DEFAULT nextval('seq_leads'),
@@ -149,12 +181,6 @@ def init_db():
                 id INTEGER PRIMARY KEY DEFAULT nextval('seq_ads'),
                 category VARCHAR, badge VARCHAR, title VARCHAR, highlight VARCHAR,
                 store VARCHAR, image_url VARCHAR, product_or_url VARCHAR
-            );
-        """)
-        con.execute("""
-            CREATE TABLE IF NOT EXISTS creators (
-                slug VARCHAR PRIMARY KEY, display_name VARCHAR,
-                amazon_tag VARCHAR, cuelinks_id VARCHAR, created_at TIMESTAMP
             );
         """)
 
@@ -207,20 +233,17 @@ def update_setting(key: str, value: str):
         con.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)", [key, value.strip()])
 
 
-def get_profile(base: dict) -> dict:
-    slug = st.query_params.get("creator", "main").strip().lower()
-    if slug and slug != "main":
-        with duckdb.connect(DB_PATH) as con:
-            row = con.execute("SELECT slug, display_name, amazon_tag, cuelinks_id FROM creators WHERE slug = ?", [slug]).fetchone()
-            if row:
-                return {
-                    "slug": row[0],
-                    "brand_name": f"{row[1]} × {base.get('brand_name', 'DealScout AI')}",
-                    "amazon_tag": row[2] or base.get("amazon_tag", "yourtag-21"),
-                    "cuelinks_id": row[3] or base.get("cuelinks_id", "123456"),
-                }
+def get_active_profile(base: dict) -> dict:
+    user = st.session_state.get("logged_user")
+    if user:
+        return {
+            "slug": user["email"],
+            "brand_name": base.get("brand_name", "DealScout AI"),
+            "amazon_tag": user.get("amazon_tag") or base.get("amazon_tag", "yourtag-21"),
+            "cuelinks_id": user.get("cuelinks_id") or base.get("cuelinks_id", "123456"),
+        }
     return {
-        "slug": "main",
+        "slug": "guest",
         "brand_name": base.get("brand_name", "DealScout AI"),
         "amazon_tag": base.get("amazon_tag", "yourtag-21"),
         "cuelinks_id": base.get("cuelinks_id", "123456"),
@@ -230,7 +253,7 @@ def get_profile(base: dict) -> dict:
 def make_aff_link(item: str, store: str, profile: dict, lead_id: int = 0) -> str:
     amz = profile.get("amazon_tag", "yourtag-21")
     cue = profile.get("cuelinks_id", "123456")
-    slug = profile.get("slug", "main")
+    slug = re.sub(r"[^a-zA-Z0-9]", "", profile.get("slug", "guest"))[:15]
     txt = item.strip()
 
     if txt.startswith(("http://", "https://")):
@@ -284,8 +307,8 @@ def analyze_query(query: str, mode: str, api_key: str) -> dict:
     Mode: "{mode}". Analyze this Indian shopping/software/finance input: "{query}"
     Rules:
     1. category: ECOMMERCE, SOFTWARE_SAAS, or FINANCE.
-    2. verdict: 2-sentence honest Hinglish buying advice (if URL pasted, tell whether it is worth buying or has better alternatives).
-    3. Recommend 3 best options in India. NEVER include exact prices or currency numbers.
+    2. verdict: 2-sentence clear Hinglish buying advice.
+    3. Recommend 3 best options in India. NEVER write exact prices or currency numbers.
     4. store: "Amazon" or "Flipkart" for ECOMMERCE, else "Official Partner".
     Return ONLY JSON:
     {{"category":"ECOMMERCE","verdict":"...","products":[{{"name":"...","store":"Amazon","badge_tag":"TOP PICK","match_score":95,"best_for":"...","pros":"...","cons":"..."}}]}}
@@ -322,13 +345,13 @@ def render_pic_card(badge: str, store: str, title: str, desc: str, img_url: str,
     st.link_button(f"🛒 Check Latest Price ({store})", aff_url, key=btn_key, use_container_width=True)
 
 
-def draw_side_ads(profile: dict):
+def draw_side_ads(profile: dict, prefix: str = "side"):
     with duckdb.connect(DB_PATH) as con:
         ads = con.execute("SELECT id, badge, title, highlight, store, image_url, product_or_url FROM sidebar_ads ORDER BY id ASC").fetchall()
 
     st.markdown(
-        '<div class="ads-head"><b style="color:#fbbf24;font-size:13.5px;">🟢 LIVE SPOTLIGHT DEALS</b><br>'
-        '<span style="font-size:11.5px;color:#cbd5e1;">Auto-rotates every 20 seconds</span></div>',
+        '<div class="ads-head"><b style="color:#fde047;font-size:15px;">🟢 LIVE SPOTLIGHT DEALS</b><br>'
+        '<span style="font-size:13px;color:#f8fafc;">Auto-rotates every 20 seconds</span></div>',
         unsafe_allow_html=True,
     )
     if not ads:
@@ -338,46 +361,193 @@ def draw_side_ads(profile: dict):
     for idx, ad in enumerate(picks):
         aid, badge, title, desc, store, img_url, link_or_q = ad
         url = make_aff_link(link_or_q, store, profile, 0)
-        render_pic_card(badge, store, title, desc, img_url, url, f"side_{aid}_{idx}_{slot}")
+        render_pic_card(badge, store, title, desc, img_url, url, f"{prefix}_{aid}_{idx}_{slot}")
 
-    if st.button("🔄 Next Spotlight Deals", key=f"nxt_{slot}", use_container_width=True):
+    if st.button("🔄 Next Spotlight Deals", key=f"nxt_{prefix}_{slot}", use_container_width=True):
         st.session_state.ad_shift = st.session_state.get("ad_shift", 0) + 1
 
 
 if hasattr(st, "fragment"):
     @st.fragment(run_every=20)
-    def rotating_ads_box(profile: dict):
-        draw_side_ads(profile)
+    def rotating_ads_box(profile: dict, prefix: str = "side"):
+        draw_side_ads(profile, prefix)
 else:
-    def rotating_ads_box(profile: dict):
-        draw_side_ads(profile)
+    def rotating_ads_box(profile: dict, prefix: str = "side"):
+        draw_side_ads(profile, prefix)
 
 
+def render_privacy_policy_section():
+    st.markdown(
+        """
+        <div class="legal-box">
+            <h3 style="margin-top:0;color:#ffffff;">🛡️ Privacy Policy, Security & Legal Disclosures</h3>
+            <p><b>1. Data We Collect (DPDP Act Compliance):</b> Hum sirf wahi contact details (Email, WhatsApp, ya Telegram) aur search preferences collect karte hain jo aap khud explicit consent checkbox par tick karke dete hain.</p>
+            <p><b>2. Purpose of Data:</b> Aapka data sirf aapko verified store links aur requested price-drop alerts bhejne ke liye use hota hai. Hum aapka personal data kisi third-party broker ko nahi bechte.</p>
+            <p><b>3. Account & Password Security:</b> Sabhi user aur creator login passwords <b>SHA-256 cryptographic hashing</b> ke saath store kiye jaate hain—plain-text passwords kabhi save nahi hote.</p>
+            <p><b>4. Affiliate Disclosure (ASCI & Amazon Associates):</b> As an Amazon Associate, we earn from qualifying purchases. Is platform par maujood product links affiliate links hain; inke zariye kharidari karne par aapko koi extra charge nahi dena padta.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    st.subheader("🗑️ Erase My Data (DPDP Right to Erasure)")
+    with st.form("erase_data_form"):
+        del_contact = st.text_input("Apna Email, WhatsApp Number, ya Telegram Handle darj karein jise delete karna hai:")
+        if st.form_submit_button("Permanently Delete My Records", type="primary"):
+            if del_contact.strip():
+                with duckdb.connect(DB_PATH) as con:
+                    con.execute("DELETE FROM leads WHERE LOWER(contact) = ?", [del_contact.strip().lower()])
+                    con.execute("DELETE FROM users WHERE LOWER(email) = ?", [del_contact.strip().lower()])
+                st.success("✅ Aapka data database se permanently delete kar diya gaya hai.")
+            else:
+                st.warning("Kripya apna contact detail darj karein.")
+
+
+# ==========================================
+# INITIALIZE APP & STATE
+# ==========================================
 inject_css()
 init_db()
 settings = get_settings()
-profile = get_profile(settings)
 
-for k, v in [("ai_res", None), ("last_q", ""), ("unlocked", False), ("lead_id", 0), ("admin_ok", False), ("active_model", MODELS[0]), ("promo", None), ("ad_shift", 0)]:
+for k, v in [
+    ("logged_user", None),
+    ("guest_mode", False),
+    ("ai_res", None),
+    ("last_q", ""),
+    ("unlocked", False),
+    ("lead_id", 0),
+    ("admin_ok", False),
+    ("active_model", MODELS[0]),
+    ("promo", None),
+    ("ad_shift", 0),
+]:
     if k not in st.session_state:
         st.session_state[k] = v
 
-st.markdown(
-    f'<div class="top-ticker"><span>⚡ <b>{profile["brand_name"]}</b> — AI Shopping & Deal Intelligence</span><span>🟢 1,420+ Smart Shoppers Saved Money This Week</span></div>',
+profile = get_active_profile(settings)
+
+# ==========================================
+# FRONT GATE SCREEN (WHEN NOT LOGGED IN & NOT GUEST)
+# ==========================================
+if not st.session_state.logged_user and not st.session_state.guest_mode:
+    st.markdown(
+        f'<div class="top-bar"><span>⚡ <b>{settings.get("brand_name", "DealScout AI")}</b> — AI Shopping & Deal Intelligence</span>'
+        f'<span>🔒 Encrypted Login • Verified Store Deals</span></div>',
+        unsafe_allow_html=True,
+    )
+
+    gate_left, gate_right = st.columns([1.85, 1.15], gap="large")
+    with gate_left:
+        st.markdown(
+            """
+            <div class="hero-card">
+                <span class="pill-green">✨ Welcome to DealScout AI Pro</span>
+                <div class="hero-title">Kharidne Se Pehle AI Se Asli Sach Jaanein</div>
+                <p class="hero-sub">
+                    Apni Login ID se sign in karein aur paayein instant AI product comparison,
+                    Link X-Ray check, price-drop alerts, aur apna personal Creator Affiliate Storefront.
+                </p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        tab_login, tab_reg, tab_priv = st.tabs(["🔑 Login ID Se Kholein", "📝 Naya Account Banayein", "🛡️ Privacy & Policy"])
+
+        with tab_login:
+            with st.form("front_login_form"):
+                l_email = st.text_input("Login ID (Email ya Username)", placeholder="e.g., rahul@gmail.com")
+                l_pwd = st.text_input("Password", type="password", placeholder="Apna password darj karein")
+                if st.form_submit_button("🔓 Sign In to DealScout AI", type="primary", use_container_width=True):
+                    if not l_email.strip() or not l_pwd.strip():
+                        st.error("Login ID aur Password dono zaroori hain.")
+                    else:
+                        with duckdb.connect(DB_PATH) as con:
+                            u_row = con.execute(
+                                "SELECT email, full_name, pwd_hash, amazon_tag, cuelinks_id FROM users WHERE LOWER(email) = ?",
+                                [l_email.strip().lower()],
+                            ).fetchone()
+                        if u_row and u_row[2] == hash_pwd(l_pwd):
+                            st.session_state.logged_user = {
+                                "email": u_row[0],
+                                "full_name": u_row[1],
+                                "amazon_tag": u_row[3],
+                                "cuelinks_id": u_row[4],
+                            }
+                            st.rerun()
+                        else:
+                            st.error("❌ Galat Login ID ya Password!")
+
+        with tab_reg:
+            with st.form("front_register_form"):
+                r_name = st.text_input("Aapka Naam / Channel Name", placeholder="e.g., Rahul Sharma")
+                r_email = st.text_input("Login ID (Email)", placeholder="e.g., rahul@gmail.com")
+                r_pwd = st.text_input("Password Banayein (Min 6 characters)", type="password")
+                r_amz = st.text_input("Amazon Associate Tag (Optional - Creators ke liye)", placeholder="e.g., rahul-21")
+                r_consent = st.checkbox("Main Privacy Policy aur Terms se sahmat hoon.")
+                if st.form_submit_button("✨ Account Banayein aur Enter Karein", type="primary", use_container_width=True):
+                    if not r_name.strip() or not r_email.strip() or len(r_pwd.strip()) < 6 or not r_consent:
+                        st.error("Naam, Email, kam se kam 6-digit Password aur Privacy consent zaroori hai.")
+                    else:
+                        with duckdb.connect(DB_PATH) as con:
+                            con.execute(
+                                "INSERT OR REPLACE INTO users VALUES (?,?,?,?,?,?)",
+                                [r_email.strip().lower(), r_name.strip(), hash_pwd(r_pwd), r_amz.strip(), "", datetime.now()],
+                            )
+                        st.session_state.logged_user = {
+                            "email": r_email.strip().lower(),
+                            "full_name": r_name.strip(),
+                            "amazon_tag": r_amz.strip(),
+                            "cuelinks_id": "",
+                        }
+                        st.rerun()
+
+        with tab_priv:
+            render_privacy_policy_section()
+
+        st.divider()
+        if st.button("⚡ Bina Login Ke Guest Demo Dekhein (Continue as Guest)", use_container_width=True):
+            st.session_state.guest_mode = True
+            st.rerun()
+
+    with gate_right:
+        rotating_ads_box(profile, prefix="gate")
+
+    st.stop()
+
+
+# ==========================================
+# MAIN LOGGED-IN / GUEST WORKSPACE
+# ==========================================
+user_label = (
+    f"👤 {st.session_state.logged_user['full_name']} ({st.session_state.logged_user['email']})"
+    if st.session_state.logged_user
+    else "👤 Guest Mode"
+)
+top_c1, top_c2 = st.columns([3.5, 1])
+top_c1.markdown(
+    f'<div class="top-bar"><span>⚡ <b>{profile["brand_name"]}</b></span><span>{user_label}</span></div>',
     unsafe_allow_html=True,
 )
+if top_c2.button("🚪 Exit / Switch ID", use_container_width=True):
+    st.session_state.logged_user = None
+    st.session_state.guest_mode = False
+    st.session_state.unlocked = False
+    st.rerun()
 
-tab_home, tab_saas, tab_admin = st.tabs(["⚡ AI Deal Finder & Showroom", "🚀 Creator SaaS", "🔐 Admin Panel"])
+tab_home, tab_account, tab_privacy, tab_admin = st.tabs(
+    ["⚡ AI Deal Finder & Showroom", "👤 My Account & Affiliate ID", "🛡️ Privacy & Data", "🔐 Admin Panel"]
+)
 
 with tab_home:
-    col_left, col_right = st.columns([2.2, 1.05], gap="large")
+    col_left, col_right = st.columns([2.15, 1.05], gap="large")
     with col_left:
         st.markdown(
             """
-            <div class="hero-wrap">
-                <span class="hero-pill">✨ AI-Powered Shopping Advisor</span>
-                <div class="hero-h1">Kharidne Se Pehle AI Se Asli Sach Jaanein</div>
-                <p class="hero-p">Apna budget aur zaroorat likhein, ya kisi bhi Amazon/Flipkart product ka link paste karke 5 second mein unbiased pros, cons aur best deals paayein.</p>
+            <div class="hero-card">
+                <span class="pill-green">✨ AI Shopping Intelligence</span>
+                <div class="hero-title">Kharidne Se Pehle AI Se Asli Sach Jaanein</div>
+                <p class="hero-sub">Apna budget aur zaroorat likhein, ya kisi bhi Amazon/Flipkart product ka link paste karke 5 second mein unbiased pros, cons aur best deals paayein.</p>
             </div>
             """,
             unsafe_allow_html=True,
@@ -389,7 +559,6 @@ with tab_home:
             horizontal=True,
             label_visibility="collapsed",
         )
-
         placeholder_txt = (
             "e.g., Best wireless mic under 1500 OR Baby jacket under 600..."
             if "Best Product" in search_mode
@@ -408,11 +577,10 @@ with tab_home:
                     try:
                         st.session_state.ai_res = analyze_query(q_in, search_mode, key)
                         st.session_state.last_q = q_in
-                        st.session_state.unlocked = False
+                        st.session_state.unlocked = bool(st.session_state.logged_user)
                     except Exception as e:
                         st.error(f"AI Busy: {e}")
 
-        # AI SEARCH RESULTS (IF SEARCHED)
         if st.session_state.ai_res:
             res = st.session_state.ai_res
             st.markdown(f'<div class="verdict-panel"><b>🤖 AI Expert Verdict:</b> {res.get("verdict", "")}</div>', unsafe_allow_html=True)
@@ -427,8 +595,8 @@ with tab_home:
                             <div class="ai-card">
                                 <span class="badge-v">#{i+1} {p.get("badge_tag","TOP PICK")}</span>
                                 <span class="badge-m">⚡ {ms}% Match</span>
-                                <div style="color:#f8fafc;font-size:16px;font-weight:700;margin:8px 0 4px 0;">{p.get("name","")}</div>
-                                <div style="font-size:12px;color:#94a3b8;">🏪 {p.get("store","Amazon")} • 🎯 {p.get("best_for","")}</div>
+                                <div style="color:#ffffff;font-size:17px;font-weight:700;margin:10px 0 5px 0;">{p.get("name","")}</div>
+                                <div style="font-size:13.5px;color:#e2e8f0;">🏪 {p.get("store","Amazon")} • 🎯 {p.get("best_for","")}</div>
                                 <div class="bar-bg"><div class="bar-fill" style="width:{ms}%;"></div></div>
                                 <div class="box-pro">✅ <b>Pros:</b> {p.get("pros","")}</div>
                                 <div class="box-con">⚠️ <b>Cons:</b> {p.get("cons","")}</div>
@@ -438,7 +606,7 @@ with tab_home:
                         )
 
             if not st.session_state.unlocked:
-                st.markdown('<div class="gate-box"><b>🔒 Direct Deal Links & Price-Drop Alert Unlock Karein</b><br><span style="font-size:13px;color:#cbd5e1;">Verified store buttons kholne aur price girne par alert paane ke liye apna contact darj karein:</span></div>', unsafe_allow_html=True)
+                st.markdown('<div class="gate-box"><b style="font-size:17px;">🔒 Direct Deal Links & Price-Drop Alert Unlock Karein</b><br><span style="font-size:14.5px;color:#f8fafc;">Verified store buttons kholne ke liye apna WhatsApp, Email ya Telegram darj karein:</span></div>', unsafe_allow_html=True)
                 with st.form("lead_form"):
                     c1, c2, c3 = st.columns([1, 2, 1])
                     ch = c1.selectbox("Channel", ["WhatsApp", "Email", "Telegram"])
@@ -458,7 +626,7 @@ with tab_home:
                             st.session_state.unlocked = True
                             st.rerun()
             else:
-                st.success("✅ Deals Unlocked! Latest price check karne ke liye click karein:")
+                st.success("✅ Verified Deals Unlocked! Latest price check karne ke liye click karein:")
                 if st.session_state.last_q.strip().startswith("http"):
                     st.link_button("🎯 Open Your Searched Product Deal", make_aff_link(st.session_state.last_q, "Amazon", profile, st.session_state.lead_id), type="primary", use_container_width=True)
                 if prods:
@@ -475,15 +643,8 @@ with tab_home:
                         st.link_button(f"🚀 {title} ({plat})", f"{url}{sep}sub1={profile['slug']}_lead_{st.session_state.lead_id}", use_container_width=True)
 
         st.divider()
-
-        # ALWAYS-ON VISUAL DEAL SHOWROOM (SO LEFT SIDE NEVER LOOKS EMPTY)
         st.subheader("🔥 Today's AI-Curated Deals Showroom")
-        cat_choice = st.radio(
-            "Category Filter",
-            ["All", "Gadgets", "Fashion", "Home"],
-            horizontal=True,
-            label_visibility="collapsed",
-        )
+        cat_choice = st.radio("Category", ["All", "Gadgets", "Fashion", "Home"], horizontal=True, label_visibility="collapsed")
         with duckdb.connect(DB_PATH) as con:
             if cat_choice == "All":
                 show_items = con.execute("SELECT id, badge, title, highlight, store, image_url, product_or_url FROM sidebar_ads ORDER BY id DESC").fetchall()
@@ -500,37 +661,38 @@ with tab_home:
                     if row_start + col_i < len(show_items):
                         sid, sbadge, stitle, sdesc, sstore, simg, slink = show_items[row_start + col_i]
                         with grid_cols[col_i]:
-                            render_pic_card(
-                                sbadge,
-                                sstore,
-                                stitle,
-                                sdesc,
-                                simg,
-                                make_aff_link(slink, sstore, profile, 0),
-                                f"showroom_{sid}_{cat_choice}",
-                            )
+                            render_pic_card(sbadge, sstore, stitle, sdesc, simg, make_aff_link(slink, sstore, profile, 0), f"show_{sid}_{cat_choice}")
 
         st.divider()
         st.caption("**Affiliate Disclosure:** As an Amazon Associate, I earn from qualifying purchases. Is page par maujood kuch links affiliate links hain.")
 
     with col_right:
-        rotating_ads_box(profile)
+        rotating_ads_box(profile, prefix="main")
 
-with tab_saas:
-    st.subheader("🚀 Apna AI Shopping Assistant Page Banayein")
-    with st.form("creator_form"):
-        cn = st.text_input("Channel / Brand Name", placeholder="TechWithRahul")
-        cs = st.text_input("Username (bina space)", placeholder="rahul")
-        ca = st.text_input("Amazon Associate Tag", placeholder="rahul-21")
-        cc = st.text_input("Cuelinks / EarnKaro ID", placeholder="789456")
-        if st.form_submit_button("✨ Create My Storefront", type="primary", use_container_width=True):
-            clean = re.sub(r"[^a-z0-9_-]", "", cs.strip().lower())
-            if cn.strip() and clean and clean != "main":
+with tab_account:
+    st.subheader("👤 My Account & Personal Affiliate Tags")
+    if not st.session_state.logged_user:
+        st.info("Apna personal Amazon Tag aur Cuelinks ID save karne ke liye upar 'Exit / Switch ID' dabakar Login ID se sign in karein.")
+    else:
+        u = st.session_state.logged_user
+        with st.form("user_aff_update"):
+            u_name = st.text_input("Display Name", value=u.get("full_name", ""))
+            u_amz = st.text_input("Mera Amazon Associate Tag", value=u.get("amazon_tag", ""), placeholder="e.g., yourtag-21")
+            u_cue = st.text_input("Mera Cuelinks / EarnKaro ID", value=u.get("cuelinks_id", ""), placeholder="e.g., 123456")
+            if st.form_submit_button("💾 Save My Affiliate Settings", type="primary", use_container_width=True):
                 with duckdb.connect(DB_PATH) as con:
-                    con.execute("INSERT OR REPLACE INTO creators VALUES (?,?,?,?,?)", [clean, cn.strip(), ca.strip(), cc.strip(), datetime.now()])
-                st.success(f"✅ Storefront Ready! URL ke end mein `?creator={clean}` lagayein.")
-            else:
-                st.error("Valid name aur username daalein.")
+                    con.execute(
+                        "UPDATE users SET full_name = ?, amazon_tag = ?, cuelinks_id = ? WHERE email = ?",
+                        [u_name.strip(), u_amz.strip(), u_cue.strip(), u["email"]],
+                    )
+                st.session_state.logged_user["full_name"] = u_name.strip()
+                st.session_state.logged_user["amazon_tag"] = u_amz.strip()
+                st.session_state.logged_user["cuelinks_id"] = u_cue.strip()
+                st.success("✅ Aapke personal affiliate tags update ho gaye hain!")
+                st.rerun()
+
+with tab_privacy:
+    render_privacy_policy_section()
 
 with tab_admin:
     st.subheader("🔐 Admin Control Center")
@@ -544,34 +706,39 @@ with tab_admin:
                 else:
                     st.error("Galat password!")
     else:
-        if st.button("🚪 Logout"):
+        if st.button("🚪 Logout Admin"):
             st.session_state.admin_ok = False
             st.rerun()
 
         with duckdb.connect(DB_PATH) as con:
             leads_df = con.execute("SELECT * FROM leads ORDER BY created_at DESC").df()
-        k1, k2 = st.columns(2)
-        k1.markdown(f'<div class="kpi-tile"><b style="font-size:22px;color:#34d399;">{len(leads_df)}</b><br><span style="font-size:11px;color:#94a3b8;">TOTAL LEADS</span></div>', unsafe_allow_html=True)
-        k2.markdown(f'<div class="kpi-tile"><b style="font-size:15px;color:#818cf8;">{st.session_state.active_model}</b><br><span style="font-size:11px;color:#94a3b8;">ACTIVE AI MODEL</span></div>', unsafe_allow_html=True)
+            users_df = con.execute("SELECT email, full_name, amazon_tag, cuelinks_id, created_at FROM users ORDER BY created_at DESC").df()
 
-        t_crm, t_ads, t_off, t_cfg, t_tg = st.tabs(["👥 Leads", "📢 Picture Ads & Showroom", "💎 Offers", "⚙️ Settings", "🎬 Promo & Telegram"])
+        k1, k2, k3 = st.columns(3)
+        k1.markdown(f'<div class="kpi-tile"><b style="font-size:24px;color:#34d399;">{len(leads_df)}</b><br><span style="font-size:12px;color:#e2e8f0;">TOTAL LEADS</span></div>', unsafe_allow_html=True)
+        k2.markdown(f'<div class="kpi-tile"><b style="font-size:24px;color:#60a5fa;">{len(users_df)}</b><br><span style="font-size:12px;color:#e2e8f0;">REGISTERED USERS</span></div>', unsafe_allow_html=True)
+        k3.markdown(f'<div class="kpi-tile"><b style="font-size:16px;color:#a5b4fc;">{st.session_state.active_model}</b><br><span style="font-size:12px;color:#e2e8f0;">ACTIVE AI MODEL</span></div>', unsafe_allow_html=True)
+
+        t_crm, t_usr, t_ads, t_off, t_cfg, t_tg = st.tabs(["👥 Leads", "🧑‍💻 Users", "📢 Picture Ads", "💎 Offers", "⚙️ Settings", "🎬 Promo & Telegram"])
 
         with t_crm:
             st.dataframe(leads_df, use_container_width=True)
             if not leads_df.empty:
-                st.download_button("📥 Download CSV", leads_df.to_csv(index=False).encode("utf-8"), "leads.csv", "text/csv", use_container_width=True)
+                st.download_button("📥 Download Leads CSV", leads_df.to_csv(index=False).encode("utf-8"), "leads.csv", "text/csv", use_container_width=True)
+
+        with t_usr:
+            st.dataframe(users_df, use_container_width=True)
 
         with t_ads:
-            st.write("Naya Product Photo ke saath add karein (yeh Showroom aur 20s Rotating Side Ads dono mein dikhega):")
             with st.form("add_ad"):
                 acat = st.selectbox("Category", ["Gadgets", "Fashion", "Home"])
                 ab = st.text_input("Badge", value="🔥 HOT DEAL")
-                at = st.text_input("Product Title", placeholder="e.g., Kids Winter Jacket")
-                ah = st.text_input("Short Highlight", placeholder="e.g., Warm fleece, lightweight & washable")
+                at = st.text_input("Product Title")
+                ah = st.text_input("Short Highlight")
                 ast_s = st.selectbox("Store", ["Amazon", "Flipkart", "Official Partner"])
-                a_img_url = st.text_input("Product Image URL (Optional)", placeholder="https://...")
-                a_img_file = st.file_uploader("OR Upload Product Photo (JPG/PNG)", type=["jpg", "jpeg", "png", "webp"])
-                au = st.text_input("Product Search Keyword OR Direct Product URL", placeholder="e.g., Kids winter jacket OR https://www.amazon.in/dp/...")
+                a_img_url = st.text_input("Product Image URL (Optional)")
+                a_img_file = st.file_uploader("OR Upload Product Photo", type=["jpg", "jpeg", "png", "webp"])
+                au = st.text_input("Product Keyword OR Direct URL")
                 if st.form_submit_button("➕ Add Picture Product", type="primary", use_container_width=True):
                     if at.strip() and au.strip():
                         final_pic = a_img_url.strip()
@@ -579,11 +746,8 @@ with tab_admin:
                             b64 = base64.b64encode(a_img_file.getvalue()).decode("utf-8")
                             final_pic = f"data:{a_img_file.type};base64,{b64}"
                         with duckdb.connect(DB_PATH) as con:
-                            con.execute(
-                                "INSERT INTO sidebar_ads (category, badge, title, highlight, store, image_url, product_or_url) VALUES (?,?,?,?,?,?,?)",
-                                [acat, ab, at.strip(), ah.strip(), ast_s, final_pic, au.strip()],
-                            )
-                        st.success("✅ Picture Product add ho gaya!")
+                            con.execute("INSERT INTO sidebar_ads (category, badge, title, highlight, store, image_url, product_or_url) VALUES (?,?,?,?,?,?,?)", [acat, ab, at.strip(), ah.strip(), ast_s, final_pic, au.strip()])
+                        st.success("✅ Added!")
                         st.rerun()
             with duckdb.connect(DB_PATH) as con:
                 adf = con.execute("SELECT id, category, badge, title, store FROM sidebar_ads ORDER BY id DESC").df()
@@ -613,8 +777,8 @@ with tab_admin:
         with t_cfg:
             with st.form("cfg_form"):
                 sb = st.text_input("Brand Name", value=settings.get("brand_name", "DealScout AI"))
-                sa = st.text_input("Amazon Associate Tag", value=settings.get("amazon_tag", ""))
-                sc = st.text_input("Cuelinks / EarnKaro ID", value=settings.get("cuelinks_id", ""))
+                sa = st.text_input("Default Amazon Associate Tag", value=settings.get("amazon_tag", ""))
+                sc = st.text_input("Default Cuelinks / EarnKaro ID", value=settings.get("cuelinks_id", ""))
                 st_tok = st.text_input("Telegram Bot Token", value=settings.get("telegram_bot_token", ""), type="password")
                 st_cid = st.text_input("Telegram Channel ID", value=settings.get("telegram_chat_id", ""))
                 sp = st.text_input("Admin Password", value=settings.get("admin_password", ""), type="password")
