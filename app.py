@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import re
@@ -15,32 +16,102 @@ from google.genai import types
 
 st.set_page_config(page_title="DealScout AI Pro", page_icon="⚡", layout="wide", initial_sidebar_state="collapsed")
 
-DB_PATH = "dealscout_pro_v4.duckdb"
+DB_PATH = "dealscout_pro_v5.duckdb"
 MODELS = ["gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
+FALLBACK_IMG = (
+    "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='320'%3E"
+    "%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%231e1b4b'/%3E"
+    "%3Cstop offset='100%25' stop-color='%23064e3b'/%3E%3C/linearGradient%3E%3C/defs%3E"
+    "%3Crect width='100%25' height='100%25' fill='url(%23g)'/%3E"
+    "%3Ctext x='50%25' y='46%25' dominant-baseline='middle' text-anchor='middle' fill='%2334d399' "
+    "font-family='sans-serif' font-size='22' font-weight='bold'%3EVERIFIED STORE DEAL%3C/text%3E"
+    "%3Ctext x='50%25' y='60%25' dominant-baseline='middle' text-anchor='middle' fill='%23cbd5e1' "
+    "font-family='sans-serif' font-size='14'%3EClick Below to Check Latest Price%3C/text%3E%3C/svg%3E"
+)
 
 
 def inject_css():
     st.markdown(
         """<style>
-        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
         html, body, [class*="css"] { font-family: 'Plus Jakarta Sans', sans-serif; }
         #MainMenu, footer { visibility: hidden; }
-        .hero-box { background: radial-gradient(circle at top right, #1e1b4b 0%, #0f172a 58%, #022c22 100%); border: 1px solid rgba(99,102,241,0.42); border-radius: 18px; padding: 22px; margin-bottom: 16px; }
-        .hero-pill { display: inline-block; background: rgba(16,185,129,0.16); color: #34d399; border: 1px solid rgba(52,211,153,0.45); padding: 3px 11px; border-radius: 999px; font-size: 11px; font-weight: 700; text-transform: uppercase; margin-bottom: 8px; }
-        .hero-h1 { color: #f8fafc; font-size: 26px; font-weight: 800; line-height: 1.2; margin: 0 0 8px 0; }
-        .hero-p { color: #cbd5e1; font-size: 14px; line-height: 1.5; margin: 0; }
-        .verdict-panel { background: rgba(79,70,229,0.14); border-left: 4px solid #6366f1; border-radius: 12px; padding: 14px 16px; margin: 12px 0 16px 0; }
-        .pro-card { background: rgba(30,41,59,0.82); border: 1px solid rgba(148,163,184,0.24); border-radius: 16px; padding: 15px; margin-bottom: 12px; }
-        .badge-v { background: #4f46e5; color: #fff; font-size: 10px; font-weight: 700; padding: 3px 8px; border-radius: 5px; }
-        .badge-m { background: rgba(16,185,129,0.18); color: #34d399; font-size: 10px; font-weight: 700; padding: 3px 8px; border-radius: 5px; float: right; }
-        .card-title { color: #f8fafc; font-size: 16px; font-weight: 700; margin: 8px 0 4px 0; }
-        .box-pro { background: rgba(16,185,129,0.12); border-left: 3px solid #10b981; padding: 7px 9px; border-radius: 6px; font-size: 12.5px; margin: 8px 0 6px 0; }
-        .box-con { background: rgba(245,158,11,0.12); border-left: 3px solid #f59e0b; padding: 7px 9px; border-radius: 6px; font-size: 12.5px; }
-        .ads-head { background: rgba(245,158,11,0.16); border: 1px solid rgba(245,158,11,0.4); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
-        .ad-card { background: rgba(30,41,59,0.72); border: 1px solid rgba(148,163,184,0.22); border-radius: 12px; padding: 12px; margin-bottom: 6px; }
-        .ad-pill { background: rgba(245,158,11,0.2); color: #fbbf24; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 4px; }
-        .gate-box { background: rgba(16,185,129,0.14); border: 1px solid rgba(52,211,153,0.45); border-radius: 14px; padding: 15px; margin-bottom: 12px; }
-        .kpi-tile { background: rgba(30,41,59,0.75); border: 1px solid rgba(148,163,184,0.22); border-radius: 12px; padding: 12px; text-align: center; margin-bottom: 10px; }
+
+        .hero-wrap {
+            background: radial-gradient(circle at top right, #1e1b4b 0%, #0f172a 55%, #022c22 100%);
+            border: 1px solid rgba(99, 102, 241, 0.42);
+            border-radius: 20px;
+            padding: 24px 22px;
+            margin-bottom: 16px;
+            box-shadow: 0 14px 34px rgba(0, 0, 0, 0.28);
+        }
+        .hero-top-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+        .hero-pill {
+            background: rgba(16, 185, 129, 0.16); color: #34d399;
+            border: 1px solid rgba(52, 211, 153, 0.45);
+            padding: 4px 12px; border-radius: 999px; font-size: 11px; font-weight: 700; text-transform: uppercase;
+        }
+        .live-status { color: #94a3b8; font-size: 11px; font-weight: 600; }
+        .hero-h1 { color: #f8fafc; font-size: 27px; font-weight: 800; line-height: 1.2; margin: 0 0 8px 0; }
+        .hero-p { color: #cbd5e1; font-size: 14px; line-height: 1.5; margin: 0 0 14px 0; }
+        .step-strip { display: flex; flex-wrap: wrap; gap: 8px; }
+        .step-chip {
+            background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.12);
+            color: #e2e8f0; padding: 5px 11px; border-radius: 8px; font-size: 11.5px; font-weight: 600;
+        }
+
+        .verdict-panel {
+            background: linear-gradient(90deg, rgba(79,70,229,0.16), rgba(16,185,129,0.12));
+            border: 1px solid rgba(99,102,241,0.35); border-left: 5px solid #6366f1;
+            border-radius: 14px; padding: 14px 16px; margin: 14px 0 18px 0;
+        }
+        .pro-card {
+            background: linear-gradient(180deg, rgba(30,41,59,0.85) 0%, rgba(15,23,42,0.94) 100%);
+            border: 1px solid rgba(148,163,184,0.25); border-radius: 16px; padding: 16px; margin-bottom: 12px;
+            box-shadow: 0 8px 22px rgba(0,0,0,0.2);
+        }
+        .badge-v { background: linear-gradient(90deg, #4f46e5, #7c3aed); color: #fff; font-size: 10px; font-weight: 700; padding: 3px 9px; border-radius: 6px; }
+        .badge-m { background: rgba(16,185,129,0.18); color: #34d399; border: 1px solid rgba(52,211,153,0.35); font-size: 10px; font-weight: 700; padding: 3px 9px; border-radius: 6px; float: right; }
+        .card-title { color: #f8fafc; font-size: 16px; font-weight: 700; margin: 9px 0 4px 0; line-height: 1.35; }
+        .bar-bg { background: rgba(15,23,42,0.9); border-radius: 999px; height: 6px; width: 100%; margin: 6px 0 10px 0; overflow: hidden; }
+        .bar-fill { background: linear-gradient(90deg, #6366f1, #10b981); height: 100%; border-radius: 999px; }
+        .box-pro { background: rgba(16,185,129,0.12); border-left: 3px solid #10b981; padding: 8px 10px; border-radius: 7px; font-size: 12.5px; margin-bottom: 7px; }
+        .box-con { background: rgba(245,158,11,0.12); border-left: 3px solid #f59e0b; padding: 8px 10px; border-radius: 7px; font-size: 12.5px; }
+
+        /* Picture Ads Showcase */
+        .ads-head {
+            background: linear-gradient(135deg, rgba(245,158,11,0.18), rgba(239,68,68,0.12));
+            border: 1px solid rgba(245,158,11,0.42); border-radius: 14px; padding: 11px 14px; margin-bottom: 12px;
+        }
+        .ad-pic-card {
+            background: rgba(30,41,59,0.78); border: 1px solid rgba(148,163,184,0.25);
+            border-radius: 16px; overflow: hidden; margin-bottom: 8px;
+            box-shadow: 0 6px 18px rgba(0,0,0,0.22);
+        }
+        .ad-img-wrap { position: relative; width: 100%; height: 145px; background: #0f172a; overflow: hidden; }
+        .ad-img-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .ad-float-badge {
+            position: absolute; top: 9px; left: 9px;
+            background: rgba(15,23,42,0.88); color: #fbbf24; border: 1px solid rgba(251,191,36,0.45);
+            font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 6px;
+        }
+        .ad-float-store {
+            position: absolute; top: 9px; right: 9px;
+            background: rgba(16,185,129,0.9); color: #022c22;
+            font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 6px;
+        }
+        .ad-body { padding: 12px 13px; }
+        .ad-title { color: #f8fafc; font-size: 14.5px; font-weight: 700; line-height: 1.3; margin-bottom: 4px; }
+        .ad-desc { color: #cbd5e1; font-size: 12px; line-height: 1.4; }
+
+        .gate-box {
+            background: linear-gradient(135deg, rgba(16,185,129,0.16), rgba(79,70,229,0.18));
+            border: 1px solid rgba(52,211,153,0.45); border-radius: 15px; padding: 16px; margin-bottom: 12px;
+        }
+        .kpi-tile {
+            background: rgba(30,41,59,0.78); border: 1px solid rgba(148,163,184,0.24);
+            border-radius: 14px; padding: 14px; text-align: center; margin-bottom: 10px;
+        }
         </style>""",
         unsafe_allow_html=True,
     )
@@ -80,7 +151,7 @@ def init_db():
             CREATE TABLE IF NOT EXISTS sidebar_ads (
                 id INTEGER PRIMARY KEY DEFAULT nextval('seq_ads'),
                 badge VARCHAR, title VARCHAR, highlight VARCHAR,
-                store VARCHAR, product_or_url VARCHAR
+                store VARCHAR, image_url VARCHAR, product_or_url VARCHAR
             );
         """)
         con.execute("""
@@ -118,14 +189,56 @@ def init_db():
 
         if con.execute("SELECT COUNT(*) FROM sidebar_ads").fetchone()[0] == 0:
             con.executemany(
-                "INSERT INTO sidebar_ads (badge, title, highlight, store, product_or_url) VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO sidebar_ads (badge, title, highlight, store, image_url, product_or_url) VALUES (?, ?, ?, ?, ?, ?)",
                 [
-                    ("🔥 TRENDING", "Kids & Baby Winter Hooded Jacket", "Soft warm fleece lining & lightweight comfort.", "Amazon", "Baby winter hooded jacket warm fleece"),
-                    ("⚡ TOP RATED", "Wireless Collar Mic for Reels & YouTube", "Noise cancellation + plug & play Type-C support.", "Amazon", "Wireless collar microphone for YouTube Reels"),
-                    ("✨ BESTSELLER", "Warm White LED Curtain String Lights", "8 flashing modes for bedroom & festive decor.", "Flipkart", "Warm white LED curtain string lights"),
-                    ("🎧 HOT DEAL", "ANC True Wireless Earbuds Pro", "Deep bass, low-latency mode & long battery.", "Amazon", "ANC true wireless earbuds deep bass"),
-                    ("🚀 CREATOR PICK", "Foldable Tripod Stand with Ring Light", "360 phone holder & 3 lighting modes for videos.", "Flipkart", "Tripod stand with ring light for video"),
-                    ("🏠 HOME PICK", "Portable USB Rechargeable Mini Blender", "Stainless steel blades for quick shakes.", "Amazon", "Portable USB rechargeable mini blender"),
+                    (
+                        "🔥 TRENDING",
+                        "Kids & Baby Winter Hooded Jacket",
+                        "Soft warm fleece lining & lightweight comfort for winter.",
+                        "Amazon",
+                        "https://images.unsplash.com/photo-1551028719-00167b16eac5?auto=format&fit=crop&w=600&q=80",
+                        "Baby winter hooded jacket warm fleece",
+                    ),
+                    (
+                        "⚡ TOP RATED",
+                        "Wireless Collar Mic for Reels & YouTube",
+                        "Noise cancellation + plug & play Type-C support.",
+                        "Amazon",
+                        "https://images.unsplash.com/photo-1590602847861-f357a9332bbc?auto=format&fit=crop&w=600&q=80",
+                        "Wireless collar microphone for YouTube Reels",
+                    ),
+                    (
+                        "✨ BESTSELLER",
+                        "Warm White LED Curtain String Lights",
+                        "8 flashing modes for bedroom & festive home decor.",
+                        "Flipkart",
+                        "https://images.unsplash.com/photo-1513506003901-1e6a229e2d15?auto=format&fit=crop&w=600&q=80",
+                        "Warm white LED curtain string lights",
+                    ),
+                    (
+                        "🎧 HOT DEAL",
+                        "ANC True Wireless Earbuds Pro",
+                        "Deep bass, low-latency mode & long battery backup.",
+                        "Amazon",
+                        "https://images.unsplash.com/photo-1590658268037-6bf12165a8df?auto=format&fit=crop&w=600&q=80",
+                        "ANC true wireless earbuds deep bass",
+                    ),
+                    (
+                        "🚀 CREATOR PICK",
+                        "Foldable Tripod Stand with Ring Light",
+                        "360 phone holder & 3 lighting modes for clear videos.",
+                        "Flipkart",
+                        "https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=600&q=80",
+                        "Tripod stand with ring light for video",
+                    ),
+                    (
+                        "🏠 HOME PICK",
+                        "Portable USB Rechargeable Mini Blender",
+                        "Stainless steel blades for quick shakes & smoothies.",
+                        "Amazon",
+                        "https://images.unsplash.com/photo-1570222094114-d054a817e56b?auto=format&fit=crop&w=600&q=80",
+                        "Portable USB rechargeable mini blender",
+                    ),
                 ],
             )
 
@@ -236,10 +349,11 @@ def analyze_query(query: str, api_key: str) -> dict:
 
 def draw_side_ads(profile: dict):
     with duckdb.connect(DB_PATH) as con:
-        ads = con.execute("SELECT id, badge, title, highlight, store, product_or_url FROM sidebar_ads ORDER BY id ASC").fetchall()
+        ads = con.execute("SELECT id, badge, title, highlight, store, image_url, product_or_url FROM sidebar_ads ORDER BY id ASC").fetchall()
 
     st.markdown(
-        '<div class="ads-head"><b style="color:#fbbf24;font-size:13px;">🟢 SPONSORED DEALS</b><br><span style="font-size:11px;color:#cbd5e1;">Auto-changes every 20 seconds</span></div>',
+        '<div class="ads-head"><b style="color:#fbbf24;font-size:13px;">🟢 FEATURED PRODUCT DEALS</b><br>'
+        '<span style="font-size:11px;color:#cbd5e1;">Live showcase • Updates every 20s</span></div>',
         unsafe_allow_html=True,
     )
     if not ads:
@@ -247,15 +361,28 @@ def draw_side_ads(profile: dict):
     slot = int(time.time() // 20) + st.session_state.get("ad_shift", 0)
     picks = [ads[(slot + i) % len(ads)] for i in range(min(3, len(ads)))]
     for idx, ad in enumerate(picks):
-        aid, badge, title, desc, store, link_or_q = ad
+        aid, badge, title, desc, store, img_url, link_or_q = ad
+        final_img = img_url.strip() if img_url and img_url.strip() else FALLBACK_IMG
         url = make_aff_link(link_or_q, store, profile, 0)
         st.markdown(
-            f'<div class="ad-card"><span class="ad-pill">{badge}</span> <span style="font-size:11px;color:#94a3b8;float:right;">{store}</span><div style="font-weight:700;font-size:14px;margin:6px 0 3px 0;">{title}</div><div style="font-size:12px;color:#cbd5e1;">{desc}</div></div>',
+            f"""
+            <div class="ad-pic-card">
+                <div class="ad-img-wrap">
+                    <img src="{final_img}" alt="{title}" onerror="this.onerror=null;this.src='{FALLBACK_IMG}';"/>
+                    <span class="ad-float-badge">{badge}</span>
+                    <span class="ad-float-store">🏪 {store}</span>
+                </div>
+                <div class="ad-body">
+                    <div class="ad-title">{title}</div>
+                    <div class="ad-desc">{desc}</div>
+                </div>
+            </div>
+            """,
             unsafe_allow_html=True,
         )
         st.link_button(f"🛒 Check Latest Price ({store})", url, key=f"ad_{aid}_{idx}_{slot}", use_container_width=True)
 
-    if st.button("🔄 Next Deals", key=f"nxt_{slot}", use_container_width=True):
+    if st.button("🔄 Next Product Deals", key=f"nxt_{slot}", use_container_width=True):
         st.session_state.ad_shift = st.session_state.get("ad_shift", 0) + 1
 
 
@@ -280,10 +407,24 @@ for k, v in [("ai_res", None), ("last_q", ""), ("unlocked", False), ("lead_id", 
 tab_home, tab_saas, tab_admin = st.tabs(["⚡ AI Deal Finder", "🚀 Creator SaaS", "🔐 Admin Panel"])
 
 with tab_home:
-    col_left, col_right = st.columns([2.3, 1], gap="large")
+    col_left, col_right = st.columns([2.25, 1.05], gap="large")
     with col_left:
         st.markdown(
-            f'<div class="hero-box"><div class="hero-pill">⚡ {profile["brand_name"]}</div><div class="hero-h1">Kharidne Se Pehle AI Se Sahi Salah Lein</div><p class="hero-p">Apni zaroorat likhein ya Amazon/Flipkart link paste karein — AI 5 second mein best comparison aur deal links dega.</p></div>',
+            f"""
+            <div class="hero-wrap">
+                <div class="hero-top-bar">
+                    <span class="hero-pill">⚡ {profile["brand_name"]}</span>
+                    <span class="live-status">● AI Shopping Intelligence</span>
+                </div>
+                <div class="hero-h1">Kharidne Se Pehle AI Se Sahi Salah Lein</div>
+                <p class="hero-p">Apni zaroorat aur budget likhein ya Amazon/Flipkart link paste karein — AI 5 second mein unbiased comparison, match score aur verified deal links dega.</p>
+                <div class="step-strip">
+                    <span class="step-chip">1️⃣ Search ya Link Paste</span>
+                    <span class="step-chip">2️⃣ AI Pros & Cons</span>
+                    <span class="step-chip">3️⃣ Unlock Best Deals</span>
+                </div>
+            </div>
+            """,
             unsafe_allow_html=True,
         )
         b1, b2, b3 = st.columns(3)
@@ -302,7 +443,7 @@ with tab_home:
             elif not q_in.strip():
                 st.warning("Kripya apni zaroorat ya link likhein.")
             else:
-                with st.spinner("🤖 AI best products compare kar raha hai..."):
+                with st.spinner("🤖 AI top products aur match scores analyze kar raha hai..."):
                     try:
                         st.session_state.ai_res = analyze_query(q_in, key)
                         st.session_state.last_q = q_in
@@ -312,26 +453,37 @@ with tab_home:
 
         if st.session_state.ai_res:
             res = st.session_state.ai_res
-            st.markdown(f'<div class="verdict-panel"><b>🤖 AI Verdict:</b> {res.get("verdict", "")}</div>', unsafe_allow_html=True)
+            st.markdown(f'<div class="verdict-panel"><b>🤖 AI Expert Verdict:</b> {res.get("verdict", "")}</div>', unsafe_allow_html=True)
             prods = res.get("products", [])
             if prods:
                 p_cols = st.columns(len(prods))
                 for i, p in enumerate(prods):
+                    ms = min(99, max(65, int(p.get("match_score", 92))))
                     with p_cols[i]:
                         st.markdown(
-                            f'<div class="pro-card"><span class="badge-v">#{i+1} {p.get("badge_tag","PICK")}</span><span class="badge-m">⚡ {p.get("match_score",92)}% Match</span><div class="card-title">{p.get("name","")}</div><div style="font-size:12px;color:#94a3b8;">🏪 {p.get("store","Amazon")} • 🎯 {p.get("best_for","")}</div><div class="box-pro">✅ <b>Pros:</b> {p.get("pros","")}</div><div class="box-con">⚠️ <b>Cons:</b> {p.get("cons","")}</div></div>',
+                            f"""
+                            <div class="pro-card">
+                                <span class="badge-v">#{i+1} {p.get("badge_tag","TOP PICK")}</span>
+                                <span class="badge-m">⚡ {ms}% Match</span>
+                                <div class="card-title">{p.get("name","")}</div>
+                                <div style="font-size:12px;color:#94a3b8;">🏪 {p.get("store","Amazon")} • 🎯 {p.get("best_for","")}</div>
+                                <div class="bar-bg"><div class="bar-fill" style="width:{ms}%;"></div></div>
+                                <div class="box-pro">✅ <b>Pros:</b> {p.get("pros","")}</div>
+                                <div class="box-con">⚠️ <b>Cons:</b> {p.get("cons","")}</div>
+                            </div>
+                            """,
                             unsafe_allow_html=True,
                         )
             st.divider()
             if not st.session_state.unlocked:
-                st.markdown('<div class="gate-box"><b>🔒 Direct Deal Links & Price-Drop Alert Unlock Karein</b><br><span style="font-size:13px;color:#cbd5e1;">Verified store buttons kholne ke liye apna WhatsApp, Email ya Telegram darj karein:</span></div>', unsafe_allow_html=True)
+                st.markdown('<div class="gate-box"><b>🔒 Direct Deal Links & Price-Drop Alert Unlock Karein</b><br><span style="font-size:13px;color:#cbd5e1;">Verified store buttons kholne aur price girne par alert paane ke liye apna contact darj karein:</span></div>', unsafe_allow_html=True)
                 with st.form("lead_form"):
                     c1, c2, c3 = st.columns([1, 2, 1])
                     ch = c1.selectbox("Channel", ["WhatsApp", "Email", "Telegram"])
                     ct = c2.text_input("Number / Email / Username", placeholder="+919876543210 ya name@gmail.com")
                     bg = c3.text_input("Target Budget", placeholder="Under 500")
                     ok_c = st.checkbox("Main direct buying links aur price-drop alerts paane ki anumati deta/deti hoon.")
-                    if st.form_submit_button("🔓 Unlock Verified Deals", type="primary", use_container_width=True):
+                    if st.form_submit_button("🔓 Unlock Verified Deals & Activate Alert", type="primary", use_container_width=True):
                         if not ct.strip() or not ok_c:
                             st.error("Contact aur consent checkbox dono zaroori hain.")
                         else:
@@ -344,7 +496,7 @@ with tab_home:
                             st.session_state.unlocked = True
                             st.rerun()
             else:
-                st.success("✅ Deals Unlocked! Latest price check karne ke liye click karein:")
+                st.success("✅ Deals Unlocked! Latest price check karne ke liye neeche click karein:")
                 if st.session_state.last_q.strip().startswith("http"):
                     st.link_button("🎯 Open Your Searched Product Deal", make_aff_link(st.session_state.last_q, "Amazon", profile, st.session_state.lead_id), type="primary", use_container_width=True)
                 if prods:
@@ -361,7 +513,7 @@ with tab_home:
                         st.link_button(f"🚀 {title} ({plat})", f"{url}{sep}sub1={profile['slug']}_lead_{st.session_state.lead_id}", use_container_width=True)
 
         st.divider()
-        st.caption("**Affiliate Disclosure:** As an Amazon Associate, I earn from qualifying purchases. Kuch links affiliate links hain.")
+        st.caption("**Affiliate Disclosure:** As an Amazon Associate, I earn from qualifying purchases. Is page par maujood kuch links affiliate links hain.")
 
     with col_right:
         rotating_ads_box(profile)
@@ -412,20 +564,30 @@ with tab_admin:
                 st.download_button("📥 Download CSV", leads_df.to_csv(index=False).encode("utf-8"), "leads.csv", "text/csv", use_container_width=True)
 
         with t_ads:
+            st.write("Naya Product Ad photo ke saath add karein (har 20 second mein right side par rotate hoga):")
             with st.form("add_ad"):
                 ab = st.text_input("Badge", value="🔥 HOT DEAL")
-                at = st.text_input("Product Title")
-                ah = st.text_input("Short Highlight")
+                at = st.text_input("Product Title", placeholder="e.g., Kids Winter Jacket")
+                ah = st.text_input("Short Highlight", placeholder="e.g., Warm fleece, lightweight & washable")
                 ast_s = st.selectbox("Store", ["Amazon", "Flipkart", "Official Partner"])
-                au = st.text_input("Product Keyword OR URL")
-                if st.form_submit_button("➕ Add Rotating Side Ad", type="primary", use_container_width=True):
+                a_img_url = st.text_input("Product Image URL (Optional)", placeholder="https://...")
+                a_img_file = st.file_uploader("OR Upload Product Photo (JPG/PNG)", type=["jpg", "jpeg", "png", "webp"])
+                au = st.text_input("Product Search Keyword OR Direct Product URL", placeholder="e.g., Kids winter jacket OR https://www.amazon.in/dp/...")
+                if st.form_submit_button("➕ Add Picture Ad", type="primary", use_container_width=True):
                     if at.strip() and au.strip():
+                        final_pic = a_img_url.strip()
+                        if a_img_file is not None:
+                            b64 = base64.b64encode(a_img_file.getvalue()).decode("utf-8")
+                            final_pic = f"data:{a_img_file.type};base64,{b64}"
                         with duckdb.connect(DB_PATH) as con:
-                            con.execute("INSERT INTO sidebar_ads (badge, title, highlight, store, product_or_url) VALUES (?,?,?,?,?)", [ab, at.strip(), ah.strip(), ast_s, au.strip()])
-                        st.success("Ad added!")
+                            con.execute(
+                                "INSERT INTO sidebar_ads (badge, title, highlight, store, image_url, product_or_url) VALUES (?,?,?,?,?,?)",
+                                [ab, at.strip(), ah.strip(), ast_s, final_pic, au.strip()],
+                            )
+                        st.success("✅ Picture Ad add ho gaya!")
                         st.rerun()
             with duckdb.connect(DB_PATH) as con:
-                adf = con.execute("SELECT * FROM sidebar_ads ORDER BY id DESC").df()
+                adf = con.execute("SELECT id, badge, title, store, product_or_url FROM sidebar_ads ORDER BY id DESC").df()
             st.dataframe(adf, use_container_width=True)
             if not adf.empty:
                 did = st.number_input("Delete Ad ID", min_value=1, step=1)
